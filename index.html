@@ -1,0 +1,1003 @@
+<!DOCTYPE html>
+<html lang="fa">
+<head>
+  <meta charset="utf-8">
+  <title>دفترچه خاطرات</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#4a90d9">
+  <style>
+    body { font-family: Tahoma; padding: 20px; background: #f5f5f5; }
+    textarea { width: 100%; height: 100px; padding: 10px; font-family: Tahoma; }
+    #searchInput { width: 100%; padding: 10px; margin: 10px 0; }
+    select { padding: 8px; margin: 5px 0; }
+    button { padding: 8px 16px; margin: 5px 5px 5px 0; cursor: pointer; }
+    #clearAllBtn { background-color: #e74c3c; color: white; border: none; border-radius: 5px; }
+    li { background: white; padding: 10px; margin: 5px 0; border-radius: 5px; }
+    .date { color: gray; font-size: 12px; }
+    .mood { font-size: 20px; margin-left: 10px; }
+    .edit-box { display: none; margin-top: 10px; }
+    .edit-box textarea { height: 60px; }
+    #countInfo { color: #4a90d9; margin: 10px 0; font-weight: bold; }
+    #stats { background: #e8f4fd; padding: 15px; border-radius: 5px; margin-top: 20px; }
+    #stats h3 { margin-top: 0; color: #4a90d9; }
+    .stat-line { margin: 5px 0; }
+    .stat-happy { color: #27ae60; font-weight: bold; }
+    .stat-neutral { color: #7f8c8d; }
+    .stat-sad { color: #2980b9; font-weight: bold; }
+    .mood-happy { background-color: #e8f8e8; }
+    .mood-neutral { background-color: #ffffff; }
+    .mood-sad { background-color: #e8f0f8; }
+  </style>
+</head>
+<body>
+  <h1>دفترچه خاطرات من</h1>
+  <div id="greeting"></div>
+  <div id="reminder"></div>
+  <button id="fullscreenBtn">تمام‌صفحه</button>
+
+  <textarea id="diaryInput" placeholder="امروز چه اتفاقی افتاد؟"></textarea>
+
+  <select id="moodSelect">
+    <option value="😊">😊 خوشحال</option>
+    <option value="😐">😐 معمولی</option>
+    <option value="😢">😢 غمگین</option>
+  </select>
+
+  <button id="saveBtn">ذخیره</button>
+  <button id="clearDraftBtn">پاک کردن پیش‌نویس</button>
+
+  <input type="text" id="searchInput" placeholder="جستجو در خاطره‌ها...">
+
+  <p id="countInfo"></p>
+
+  <label>ترتیب: </label>
+  <select id="sortSelect">
+    <option value="newest">جدیدترین اول</option>
+    <option value="oldest">قدیمی‌ترین اول</option>
+    <option value="editedNewest">آخرین ویرایش‌شده اول</option>
+    <option value="editedOldest">قدیمی‌ترین ویرایش‌شده اول</option>
+  </select>
+
+  <label>حال و هوا: </label>
+  <select id="moodFilter">
+    <option value="all">همه</option>
+    <option value="😊">😊 خوشحال</option>
+    <option value="😐">😐 معمولی</option>
+    <option value="😢">😢 غمگین</option>
+  </select>
+
+  <button id="clearAllBtn">حذف همه</button>
+  <button id="randomBtn">خاطره تصادفی</button>
+  <button id="exportBtn">خروجی متنی</button>
+
+  <input type="file" id="importInput" accept=".txt" style="display:none;">
+  <button id="importBtn">ورودی از فایل</button>
+
+  <ul id="diaryList"></ul>
+
+  <div id="stats">
+    <h3>📊 آمار حال و هوا</h3>
+    <div id="statsContent"></div>
+  </div>
+
+  <div id="confirmBox" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:1000;">
+    <div style="background:white; padding:20px; border-radius:10px; max-width:300px; margin:100px auto; text-align:center; color:black;">
+      <p id="confirmText"></p>
+      <button id="confirmYes" style="background:#4a90d9; color:white; padding:8px 16px; border:none; border-radius:5px; margin:5px; cursor:pointer;">تأیید</button>
+      <button id="confirmNo" style="background:#e74c3c; color:white; padding:8px 16px; border:none; border-radius:5px; margin:5px; cursor:pointer;">لغو</button>
+    </div>
+  </div>
+
+  <button id="scrollTopBtn" style="display:none; position:fixed; bottom:20px; right:20px; width:50px; height:50px; border-radius:50%; background:#4a90d9; color:white; border:none; font-size:20px; cursor:pointer; z-index:999;">⬆</button>
+
+  <script>
+    let entries = JSON.parse(localStorage.getItem("diary")) || [];
+
+    function safeSave() {
+      try {
+        localStorage.setItem("diary", JSON.stringify(entries));
+        return true;
+      } catch (error) {
+        if (error.name === "QuotaExceededError" || error.code === 22) {
+          alert("⚠️ حافظه مرورگر پر شده! لطفاً چند خاطره قدیمی را حذف کنید.");
+        } else {
+          alert("⚠️ خطا در ذخیره‌سازی: " + error.message);
+        }
+        return false;
+      }
+    }
+
+    function parseDate(dateStr) {
+      let parts = dateStr.split(" - ");
+      let datePart = parts[0];
+      let timePart = parts[1] || "00:00";
+      let [h, m] = timePart.split(":");
+      return new Date(datePart + " " + h.padStart(2, "0") + ":" + m.padStart(2, "0"));
+    }
+
+    function toJalali(gy, gm, gd) {
+      let g_d_m = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+      let jy = (gy <= 1600) ? 0 : 979;
+      gy -= (gy <= 1600) ? 621 : 1600;
+      let gy2 = (gm > 2) ? (gy + 1) : gy;
+      let days = (365 * gy) + (Math.floor((gy2 + 3) / 4)) - (Math.floor((gy2 + 99) / 100)) + (Math.floor((gy2 + 399) / 400)) - 80 + gd + g_d_m[gm - 1];
+      jy += 33 * (Math.floor(days / 12053));
+      days %= 12053;
+      jy += 4 * (Math.floor(days / 1461));
+      days %= 1461;
+      if (days > 365) {
+        jy += Math.floor((days - 1) / 365);
+        days = (days - 1) % 365;
+      }
+      let jm = (days < 186) ? 1 + Math.floor(days / 31) : 7 + Math.floor((days - 186) / 30);
+      let jd = 1 + ((days < 186) ? (days % 31) : ((days - 186) % 30));
+      return [jy, jm, jd];
+    }
+
+    function formatJalali(dateStr) {
+      let d = parseDate(dateStr);
+      let j = toJalali(d.getFullYear(), d.getMonth() + 1, d.getDate());
+      let monthNames = ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
+      return j[2] + " " + monthNames[j[1] - 1] + " " + j[0];
+    }
+
+    function showConfirm(message, onYes) {
+      let box = document.getElementById("confirmBox");
+      document.getElementById("confirmText").innerHTML = message;
+      box.style.display = "block";
+
+      document.getElementById("confirmYes").onclick = function() {
+        box.style.display = "none";
+        onYes();
+      };
+
+      document.getElementById("confirmNo").onclick = function() {
+        box.style.display = "none";
+      };
+    }
+
+    function showStats() {
+      let statsContent = document.getElementById("statsContent");
+      let total = entries.length;
+
+      if (total === 0) {
+        statsContent.innerHTML = "هنوز خاطره‌ای ثبت نشده";
+        return;
+      }
+
+      let happy = entries.filter(function(e) { return e.mood === "😊"; }).length;
+      let neutral = entries.filter(function(e) { return e.mood === "😐"; }).length;
+      let sad = entries.filter(function(e) { return e.mood === "😢"; }).length;
+
+      let happyPct = Math.round((happy / total) * 100);
+      let neutralPct = Math.round((neutral / total) * 100);
+      let sadPct = Math.round((sad / total) * 100);
+
+      let lastEntryDate = null;
+      entries.forEach(function(entry) {
+        let entryDate = parseDate(entry.date);
+        if (!lastEntryDate || entryDate > lastEntryDate) {
+          lastEntryDate = entryDate;
+        }
+      });
+
+      let daysSinceLast = Math.floor((new Date() - lastEntryDate) / (1000 * 60 * 60 * 24));
+      let lastText = "";
+      if (daysSinceLast === 0) {
+        lastText = "آخرین خاطره: امروز";
+      } else {
+        lastText = "آخرین خاطره: " + daysSinceLast + " روز پیش";
+      }
+
+      let avgGapText = "";
+      if (total >= 2) {
+        let sortedByDate = entries.slice().sort(function(a, b) {
+          return parseDate(a.date) - parseDate(b.date);
+        });
+
+        let totalGap = 0;
+        for (let i = 1; i < sortedByDate.length; i++) {
+          let prev = parseDate(sortedByDate[i - 1].date);
+          let curr = parseDate(sortedByDate[i].date);
+          totalGap += (curr - prev) / (1000 * 60 * 60 * 24);
+        }
+
+        let avgGap = totalGap / (sortedByDate.length - 1);
+        avgGapText = "📏 میانگین فاصله: " + avgGap.toFixed(1) + " روز";
+      }
+
+      let busiestDayText = "";
+      if (total >= 2) {
+        let dayNames = ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"];
+        let dayCounts = [0, 0, 0, 0, 0, 0, 0];
+
+        entries.forEach(function(entry) {
+          let d = parseDate(entry.date);
+          dayCounts[d.getDay()]++;
+        });
+
+        let maxCount = 0;
+        let maxIndex = 0;
+        for (let i = 0; i < dayCounts.length; i++) {
+          if (dayCounts[i] > maxCount) {
+            maxCount = dayCounts[i];
+            maxIndex = i;
+          }
+        }
+
+        busiestDayText = "📅 پرکارترین روز: " + dayNames[maxIndex] + " (" + maxCount + " خاطره)";
+      }
+
+      let streakText = "";
+      if (total >= 1) {
+        let uniqueDates = [];
+        entries.forEach(function(entry) {
+          let d = entry.date.split(" - ")[0];
+          if (!uniqueDates.includes(d)) {
+            uniqueDates.push(d);
+          }
+        });
+
+        uniqueDates.sort();
+
+        let currentStreak = 0;
+        let bestStreak = 0;
+        let tempStreak = 1;
+
+        let today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        let lastDate = new Date(uniqueDates[uniqueDates.length - 1]);
+        let diffDays = Math.floor((today - lastDate) / (1000 * 60 * 60 * 24));
+
+        if (diffDays <= 1) {
+          currentStreak = 1;
+          for (let i = uniqueDates.length - 1; i > 0; i--) {
+            let curr = new Date(uniqueDates[i]);
+            let prev = new Date(uniqueDates[i - 1]);
+            let gap = Math.floor((curr - prev) / (1000 * 60 * 60 * 24));
+            if (gap === 1) {
+              currentStreak++;
+            } else {
+              break;
+            }
+          }
+        }
+
+        for (let i = 1; i < uniqueDates.length; i++) {
+          let curr = new Date(uniqueDates[i]);
+          let prev = new Date(uniqueDates[i - 1]);
+          let gap = Math.floor((curr - prev) / (1000 * 60 * 60 * 24));
+          if (gap === 1) {
+            tempStreak++;
+          } else {
+            if (tempStreak > bestStreak) bestStreak = tempStreak;
+            tempStreak = 1;
+          }
+        }
+        if (tempStreak > bestStreak) bestStreak = tempStreak;
+
+        streakText = "🔥 استریک فعلی: " + currentStreak + " روز — 🏆 بهترین: " + bestStreak + " روز";
+      }
+
+      let thisMonthText = "";
+      if (total >= 1) {
+        let now = new Date();
+        let currentYear = now.getFullYear();
+        let currentMonth = now.getMonth();
+
+        let thisMonthCount = entries.filter(function(entry) {
+          let d = parseDate(entry.date);
+          return d.getFullYear() === currentYear && d.getMonth() === currentMonth;
+        }).length;
+
+        let thisMonthPct = Math.round((thisMonthCount / total) * 100);
+        thisMonthText = "📅 این ماه: " + thisMonthCount + " خاطره (" + thisMonthPct + "٪ از کل)";
+      }
+
+      let thisMonthMoodText = "";
+      if (total >= 1) {
+        let now = new Date();
+        let currentYear = now.getFullYear();
+        let currentMonth = now.getMonth();
+
+        let monthEntries = entries.filter(function(entry) {
+          let d = parseDate(entry.date);
+          return d.getFullYear() === currentYear && d.getMonth() === currentMonth;
+        });
+
+        if (monthEntries.length > 0) {
+          let monthHappy = monthEntries.filter(function(e) { return e.mood === "😊"; }).length;
+          let monthNeutral = monthEntries.filter(function(e) { return e.mood === "😐"; }).length;
+          let monthSad = monthEntries.filter(function(e) { return e.mood === "😢"; }).length;
+
+          thisMonthMoodText = "📊 این ماه: " + monthHappy + " 😊، " + monthNeutral + " 😐، " + monthSad + " 😢";
+        }
+      }
+
+      let compareMonthText = "";
+      if (total >= 1) {
+        let now = new Date();
+        let currentYear = now.getFullYear();
+        let currentMonth = now.getMonth();
+
+        let prevMonth = currentMonth - 1;
+        let prevYear = currentYear;
+        if (prevMonth < 0) {
+          prevMonth = 11;
+          prevYear = currentYear - 1;
+        }
+
+        let thisMonthCount = entries.filter(function(entry) {
+          let d = parseDate(entry.date);
+          return d.getFullYear() === currentYear && d.getMonth() === currentMonth;
+        }).length;
+
+        let prevMonthCount = entries.filter(function(entry) {
+          let d = parseDate(entry.date);
+          return d.getFullYear() === prevYear && d.getMonth() === prevMonth;
+        }).length;
+
+        let diff = thisMonthCount - prevMonthCount;
+
+        if (diff > 0) {
+          let pct = prevMonthCount === 0 ? 100 : Math.round((diff / prevMonthCount) * 100);
+          compareMonthText = "📈 نسبت به ماه قبل: +" + diff + " خاطره (" + pct + "٪ افزایش)";
+        } else if (diff < 0) {
+          let pct = Math.round((Math.abs(diff) / prevMonthCount) * 100);
+          compareMonthText = "📉 نسبت به ماه قبل: " + diff + " خاطره (" + pct + "٪ کاهش)";
+        } else {
+          compareMonthText = "➖ نسبت به ماه قبل: بدون تغییر";
+        }
+      }
+
+      let longestText = "";
+      if (total >= 1) {
+        let longestEntry = entries[0];
+        let maxWords = longestEntry.text.split(" ").length;
+
+        entries.forEach(function(entry) {
+          let words = entry.text.split(" ").length;
+          if (words > maxWords) {
+            maxWords = words;
+            longestEntry = entry;
+          }
+        });
+
+        let preview = longestEntry.text.substring(0, 30);
+        if (longestEntry.text.length > 30) preview += "...";
+
+        longestText = "📏 طولانی‌ترین: " + maxWords + " کلمه — «" + preview + "»";
+      }
+
+      let shortestText = "";
+      if (total >= 1) {
+        let shortestEntry = entries[0];
+        let minWords = shortestEntry.text.split(" ").length;
+
+        entries.forEach(function(entry) {
+          let words = entry.text.split(" ").length;
+          if (words < minWords) {
+            minWords = words;
+            shortestEntry = entry;
+          }
+        });
+
+        let preview = shortestEntry.text.substring(0, 30);
+        if (shortestEntry.text.length > 30) preview += "...";
+
+        shortestText = "📐 کوتاه‌ترین: " + minWords + " کلمه — «" + preview + "»";
+      }
+
+      let totalWordsText = "";
+      if (total >= 1) {
+        let totalWords = 0;
+
+        entries.forEach(function(entry) {
+          totalWords += entry.text.split(" ").length;
+        });
+
+        let avgWords = Math.round(totalWords / total);
+        totalWordsText = "📚 مجموع کلمات: " + totalWords + " — میانگین: " + avgWords + " کلمه در هر خاطره";
+      }
+
+      statsContent.innerHTML =
+        '<div class="stat-line stat-happy">😊 خوشحال: ' + happy + ' (' + happyPct + '%)</div>' +
+        '<div class="stat-line stat-neutral">😐 معمولی: ' + neutral + ' (' + neutralPct + '%)</div>' +
+        '<div class="stat-line stat-sad">😢 غمگین: ' + sad + ' (' + sadPct + '%)</div>' +
+        '<div class="stat-line"><strong>مجموع: ' + total + '</strong></div>' +
+        '<div class="stat-line" style="color:#e67e22; margin-top:10px;">' + lastText + '</div>' +
+        '<div class="stat-line" style="color:#8e44ad; margin-top:5px;">' + avgGapText + '</div>' +
+        '<div class="stat-line" style="color:#16a085; margin-top:5px;">' + busiestDayText + '</div>' +
+        '<div class="stat-line" style="color:#e74c3c; margin-top:5px;">' + streakText + '</div>' +
+        '<div class="stat-line" style="color:#2980b9; margin-top:5px;">' + thisMonthText + '</div>' +
+        '<div class="stat-line" style="color:#8e44ad; margin-top:5px;">' + thisMonthMoodText + '</div>' +
+        '<div class="stat-line" style="color:#e67e22; margin-top:5px;">' + compareMonthText + '</div>' +
+        '<div class="stat-line" style="color:#27ae60; margin-top:5px;">' + longestText + '</div>' +
+        '<div class="stat-line" style="color:#e74c3c; margin-top:5px;">' + shortestText + '</div>' +
+        '<div class="stat-line" style="color:#2c3e50; margin-top:5px;">' + totalWordsText + '</div>';
+    }
+
+    function checkReminder() {
+      let reminder = document.getElementById("reminder");
+      if (entries.length === 0) {
+        reminder.innerHTML = "";
+        return;
+      }
+
+      let lastDate = null;
+      entries.forEach(function(entry) {
+        let d = parseDate(entry.date);
+        if (!lastDate || d > lastDate) lastDate = d;
+      });
+
+      let days = Math.floor((new Date() - lastDate) / (1000 * 60 * 60 * 24));
+
+      if (days === 0) {
+        reminder.innerHTML = '<span style="color:green;">✅ امروز خاطره نوشته‌اید! آفرین.</span>';
+      } else if (days >= 3) {
+        reminder.innerHTML = '<span style="color:red;">⏰ ' + days + ' روز است خاطره‌ای ننوشته‌اید!</span>';
+      } else {
+        reminder.innerHTML = "";
+      }
+    }
+
+    function showGreeting() {
+      let greeting = document.getElementById("greeting");
+      let hour = new Date().getHours();
+      let message = "";
+
+      if (hour >= 5 && hour < 12) {
+        message = "صبح بخیر! ☀️";
+      } else if (hour >= 12 && hour < 17) {
+        message = "ظهر بخیر! 🌤";
+      } else if (hour >= 17 && hour < 21) {
+        message = "عصر بخیر! 🌆";
+      } else {
+        message = "شب بخیر! 🌙";
+      }
+
+      greeting.innerHTML = message;
+
+      document.body.style.transition = "background-color 1s";
+
+      if (hour >= 5 && hour < 12) {
+        document.body.style.backgroundColor = "#e8f4fd";
+        document.body.style.color = "#000";
+      } else if (hour >= 12 && hour < 17) {
+        document.body.style.backgroundColor = "#fdf6e3";
+        document.body.style.color = "#000";
+      } else if (hour >= 17 && hour < 21) {
+        document.body.style.backgroundColor = "#fde8d0";
+        document.body.style.color = "#000";
+      } else {
+        document.body.style.backgroundColor = "#2c3e50";
+        document.body.style.color = "#ecf0f1";
+      }
+
+      let buttons = document.querySelectorAll("button");
+      buttons.forEach(function(btn) {
+        if (hour >= 5 && hour < 12) {
+          btn.style.backgroundColor = "#4a90d9";
+          btn.style.color = "white";
+        } else if (hour >= 12 && hour < 17) {
+          btn.style.backgroundColor = "#f1c40f";
+          btn.style.color = "black";
+        } else if (hour >= 17 && hour < 21) {
+          btn.style.backgroundColor = "#e67e22";
+          btn.style.color = "white";
+        } else {
+          btn.style.backgroundColor = "#34495e";
+          btn.style.color = "white";
+        }
+        btn.style.border = "none";
+        btn.style.borderRadius = "5px";
+        btn.style.transition = "background-color 1s";
+      });
+
+      let inputs = document.querySelectorAll("input, textarea, select");
+      inputs.forEach(function(el) {
+        if (hour >= 5 && hour < 21) {
+          el.style.backgroundColor = "#ffffff";
+          el.style.color = "#000000";
+          el.style.border = "1px solid #ccc";
+        } else {
+          el.style.backgroundColor = "#34495e";
+          el.style.color = "#ecf0f1";
+          el.style.border = "1px solid #555";
+        }
+        el.style.transition = "background-color 1s, color 1s";
+      });
+
+      let statsBox = document.getElementById("stats");
+      if (hour >= 5 && hour < 21) {
+        statsBox.style.backgroundColor = "#e8f4fd";
+        statsBox.style.color = "#000000";
+        statsBox.style.border = "1px solid #4a90d9";
+      } else {
+        statsBox.style.backgroundColor = "#2c3e50";
+        statsBox.style.color = "#ecf0f1";
+        statsBox.style.border = "1px solid #4a90d9";
+      }
+      statsBox.style.transition = "background-color 1s, color 1s";
+
+      let listItems = document.querySelectorAll("#diaryList li");
+      listItems.forEach(function(li) {
+        if (hour >= 5 && hour < 21) {
+          li.style.backgroundColor = "#ffffff";
+          li.style.color = "#000000";
+          li.style.border = "1px solid #ddd";
+        } else {
+          li.style.backgroundColor = "#34495e";
+          li.style.color = "#ecf0f1";
+          li.style.border = "1px solid #555";
+        }
+        li.style.transition = "background-color 1s, color 1s";
+      });
+
+      let confirmInner = document.querySelector("#confirmBox > div");
+      if (hour >= 5 && hour < 21) {
+        confirmInner.style.backgroundColor = "#ffffff";
+        confirmInner.style.color = "#000000";
+      } else {
+        confirmInner.style.backgroundColor = "#34495e";
+        confirmInner.style.color = "#ecf0f1";
+      }
+      confirmInner.style.transition = "background-color 1s, color 1s";
+
+      let confirmTextEl = document.getElementById("confirmText");
+      confirmTextEl.style.color = confirmInner.style.color;
+
+      let confirmYesBtn = document.getElementById("confirmYes");
+      let confirmNoBtn = document.getElementById("confirmNo");
+      if (hour >= 5 && hour < 21) {
+        confirmYesBtn.style.backgroundColor = "#4a90d9";
+        confirmNoBtn.style.backgroundColor = "#e74c3c";
+      } else {
+        confirmYesBtn.style.backgroundColor = "#5dade2";
+        confirmNoBtn.style.backgroundColor = "#ec7063";
+      }
+      confirmYesBtn.style.transition = "background-color 1s";
+      confirmNoBtn.style.transition = "background-color 1s";
+
+      let editBtns = document.querySelectorAll("#diaryList button");
+      editBtns.forEach(function(btn) {
+        if (btn.innerHTML === "ویرایش") {
+          if (hour >= 5 && hour < 21) {
+            btn.style.backgroundColor = "#4a90d9";
+          } else {
+            btn.style.backgroundColor = "#5dade2";
+          }
+        } else if (btn.innerHTML === "حذف") {
+          if (hour >= 5 && hour < 21) {
+            btn.style.backgroundColor = "#e74c3c";
+          } else {
+            btn.style.backgroundColor = "#ec7063";
+          }
+        }
+        btn.style.color = "white";
+        btn.style.border = "none";
+        btn.style.borderRadius = "5px";
+        btn.style.transition = "background-color 1s";
+      });
+
+      let saveEditBtns = document.querySelectorAll(".edit-box button");
+      saveEditBtns.forEach(function(btn) {
+        if (btn.innerHTML === "ذخیره") {
+          if (hour >= 5 && hour < 21) {
+            btn.style.backgroundColor = "#27ae60";
+          } else {
+            btn.style.backgroundColor = "#2ecc71";
+          }
+        } else if (btn.innerHTML === "لغو") {
+          if (hour >= 5 && hour < 21) {
+            btn.style.backgroundColor = "#7f8c8d";
+          } else {
+            btn.style.backgroundColor = "#95a5a6";
+          }
+        }
+        btn.style.color = "white";
+        btn.style.border = "none";
+        btn.style.borderRadius = "5px";
+        btn.style.transition = "background-color 1s";
+      });
+
+      let searchBox = document.getElementById("searchInput");
+      let diaryBox = document.getElementById("diaryInput");
+      if (hour >= 5 && hour < 21) {
+        searchBox.style.backgroundColor = "#ffffff";
+        searchBox.style.color = "#000000";
+        diaryBox.style.backgroundColor = "#ffffff";
+        diaryBox.style.color = "#000000";
+      } else {
+        searchBox.style.backgroundColor = "#34495e";
+        searchBox.style.color = "#ecf0f1";
+        diaryBox.style.backgroundColor = "#34495e";
+        diaryBox.style.color = "#ecf0f1";
+      }
+      searchBox.style.transition = "background-color 1s, color 1s";
+      diaryBox.style.transition = "background-color 1s, color 1s";
+
+      let entryTexts = document.querySelectorAll("#diaryList li > div:not(.date):not(.edit-box):not(.word-count):not(.gap-info)");
+      entryTexts.forEach(function(el) {
+        if (hour >= 5 && hour < 21) {
+          el.style.color = "#000000";
+        } else {
+          el.style.color = "#ecf0f1";
+        }
+        el.style.transition = "color 1s";
+      });
+
+      let wordCounts = document.querySelectorAll(".word-count");
+      wordCounts.forEach(function(el) {
+        if (hour >= 5 && hour < 21) {
+          el.style.color = "#7f8c8d";
+        } else {
+          el.style.color = "#95a5a6";
+        }
+        el.style.transition = "color 1s";
+      });
+
+      let gapInfos = document.querySelectorAll(".gap-info");
+      gapInfos.forEach(function(el) {
+        if (hour >= 5 && hour < 21) {
+          el.style.color = "#e67e22";
+        } else {
+          el.style.color = "#f39c12";
+        }
+        el.style.transition = "color 1s";
+      });
+
+      let jalaliDates = document.querySelectorAll(".jalali-date");
+      jalaliDates.forEach(function(el) {
+        if (hour >= 5 && hour < 21) {
+          el.style.color = "#8e44ad";
+        } else {
+          el.style.color = "#bb8fce";
+        }
+        el.style.transition = "color 1s";
+      });
+
+      let scrollBtn = document.getElementById("scrollTopBtn");
+      if (hour >= 5 && hour < 21) {
+        scrollBtn.style.backgroundColor = "#4a90d9";
+      } else {
+        scrollBtn.style.backgroundColor = "#5dade2";
+      }
+    }
+
+    function showEntries(filterText) {
+      let list = document.getElementById("diaryList");
+      let countInfo = document.getElementById("countInfo");
+      let sortOrder = document.getElementById("sortSelect").value;
+      let moodFilter = document.getElementById("moodFilter").value;
+      list.innerHTML = "";
+
+      let filtered = entries;
+
+      if (filterText && filterText.trim() !== "") {
+        filtered = filtered.filter(function(entry) {
+          return entry.text.includes(filterText.trim());
+        });
+      }
+
+      if (moodFilter !== "all") {
+        filtered = filtered.filter(function(entry) {
+          return entry.mood === moodFilter;
+        });
+      }
+
+      let sorted = filtered.slice();
+
+      sorted.sort(function(a, b) {
+        if (sortOrder === "newest" || sortOrder === "oldest") {
+          let dateA = parseDate(a.date);
+          let dateB = parseDate(b.date);
+          if (sortOrder === "newest") {
+            return dateB - dateA;
+          } else {
+            return dateA - dateB;
+          }
+        }
+
+        if (sortOrder === "editedNewest" || sortOrder === "editedOldest") {
+          let editA = a.edited ? parseDate(a.edited) : new Date(0);
+          let editB = b.edited ? parseDate(b.edited) : new Date(0);
+          if (sortOrder === "editedNewest") {
+            return editB - editA;
+          } else {
+            return editA - editB;
+          }
+        }
+      });
+
+      if (filterText || moodFilter !== "all") {
+        countInfo.innerHTML = "تعداد نتایج: " + sorted.length + " از " + entries.length;
+      } else {
+        countInfo.innerHTML = "تعداد کل خاطره‌ها: " + entries.length;
+      }
+
+      if (sorted.length === 0) {
+        list.innerHTML = "<li>چیزی پیدا نشد</li>";
+      } else {
+        sorted.forEach(function(entry) {
+          let index = entries.indexOf(entry);
+          let li = document.createElement("li");
+
+          let gapText = "";
+          let prevIndex = sorted.indexOf(entry) - 1;
+
+          if (prevIndex >= 0) {
+            let prevDate = parseDate(sorted[prevIndex].date);
+            let currDate = parseDate(entry.date);
+            let gapDays = Math.floor((currDate - prevDate) / (1000 * 60 * 60 * 24));
+
+            if (gapDays === 0) {
+              gapText = "⏳ همان روز";
+            } else {
+              gapText = "⏳ " + gapDays + " روز بعد از خاطره قبلی";
+            }
+          }
+
+          li.innerHTML =
+            '<div class="date">' + entry.date +
+            (entry.edited ? ' (ویرایش: ' + entry.edited + ')' : '') +
+            '<span class="mood">' + entry.mood + '</span>' +
+            '<span class="jalali-date" style="font-size:11px; color:#8e44ad; margin-right:10px;">📅 ' + formatJalali(entry.date) + '</span>' +
+            '</div>' +
+            '<div>' + entry.text + '</div>' +
+            '<div class="word-count" style="font-size:12px; color:gray; margin-top:5px;">' +
+              '📝 ' + entry.text.split(" ").length + ' کلمه — ' + entry.text.length + ' کاراکتر — ' +
+              (function() {
+                let words = entry.text.split(" ").length;
+                let seconds = Math.round(words * 0.3);
+                if (seconds < 60) {
+                  return '⏱️ حدود ' + seconds + ' ثانیه';
+                } else {
+                  let minutes = Math.round(seconds / 60);
+                  return '⏱️ حدود ' + minutes + ' دقیقه';
+                }
+              })() +
+            '</div>' +
+            '<div class="gap-info" style="font-size:12px; color:#e67e22; margin-top:3px;">' + gapText + '</div>' +
+            '<button onclick="editEntry(' + index + ')">ویرایش</button>' +
+            '<button onclick="deleteEntry(' + index + ')">حذف</button>' +
+            '<div class="edit-box" id="editBox' + index + '">' +
+              '<textarea id="editText' + index + '"></textarea><br>' +
+              '<select id="editMood' + index + '">' +
+                '<option value="😊">😊 خوشحال</option>' +
+                '<option value="😐">😐 معمولی</option>' +
+                '<option value="😢">😢 غمگین</option>' +
+              '</select><br>' +
+              '<button onclick="saveEdit(' + index + ')">ذخیره</button>' +
+              '<button onclick="cancelEdit(' + index + ')">لغو</button>' +
+            '</div>';
+          list.appendChild(li);
+        });
+      }
+
+      showStats();
+      checkReminder();
+      showGreeting();
+    }
+
+    document.getElementById("searchInput").addEventListener("input", function() {
+      showEntries(this.value);
+    });
+
+    document.getElementById("sortSelect").addEventListener("change", function() {
+      showEntries(document.getElementById("searchInput").value);
+    });
+
+    document.getElementById("moodFilter").addEventListener("change", function() {
+      showEntries(document.getElementById("searchInput").value);
+    });
+
+    document.getElementById("fullscreenBtn").addEventListener("click", function() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen();
+        this.innerHTML = "خروج";
+      } else {
+        document.exitFullscreen();
+        this.innerHTML = "تمام‌صفحه";
+      }
+    });
+
+    document.getElementById("clearDraftBtn").addEventListener("click", function() {
+      showConfirm("آیا مطمئنید که می‌خواهید پیش‌نویس را پاک کنید؟", function() {
+        document.getElementById("diaryInput").value = "";
+        localStorage.removeItem("draft");
+        alert("پیش‌نویس پاک شد");
+      });
+    });
+
+    document.addEventListener("keydown", function(event) {
+      if ((event.ctrlKey || event.metaKey) && event.key === "s") {
+        event.preventDefault();
+        document.getElementById("saveBtn").click();
+      }
+    });
+
+    document.getElementById("scrollTopBtn").addEventListener("click", function() {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+
+    window.addEventListener("scroll", function() {
+      let btn = document.getElementById("scrollTopBtn");
+      if (window.scrollY > 300) {
+        btn.style.display = "block";
+      } else {
+        btn.style.display = "none";
+      }
+    });
+
+    function editEntry(index) {
+      let box = document.getElementById("editBox" + index);
+      let textarea = document.getElementById("editText" + index);
+      let moodSelect = document.getElementById("editMood" + index);
+      box.style.display = "block";
+      textarea.value = entries[index].text;
+      moodSelect.value = entries[index].mood;
+      textarea.focus();
+    }
+
+    function saveEdit(index) {
+      let textarea = document.getElementById("editText" + index);
+      let moodSelect = document.getElementById("editMood" + index);
+      let newText = textarea.value.trim();
+      let newMood = moodSelect.value;
+      if (newText === "") return;
+      entries[index].text = newText;
+      entries[index].mood = newMood;
+
+      let now = new Date();
+      entries[index].edited = now.getFullYear() + "/" + (now.getMonth() + 1) + "/" +
+                              now.getDate() + " - " + now.getHours() + ":" + now.getMinutes();
+
+      safeSave();
+      showEntries();
+    }
+
+    function cancelEdit(index) {
+      document.getElementById("editBox" + index).style.display = "none";
+    }
+
+    function deleteEntry(index) {
+      entries.splice(index, 1);
+      safeSave();
+      showEntries();
+    }
+
+    document.getElementById("clearAllBtn").addEventListener("click", function() {
+      if (entries.length === 0) {
+        alert("هیچ خاطره‌ای برای حذف وجود ندارد");
+        return;
+      }
+
+      showConfirm("آیا مطمئنید که می‌خواهید همه خاطره‌ها را حذف کنید؟", function() {
+        entries = [];
+        safeSave();
+        showEntries();
+        alert("همه خاطره‌ها حذف شدند");
+      });
+    });
+
+    document.getElementById("randomBtn").addEventListener("click", function() {
+      if (entries.length === 0) {
+        alert("هیچ خاطره‌ای برای نمایش وجود ندارد");
+        return;
+      }
+
+      let randomIndex = Math.floor(Math.random() * entries.length);
+      let randomEntry = entries[randomIndex];
+
+      showConfirm("📅 " + randomEntry.date + "<br>" + randomEntry.mood + " " + randomEntry.text, function() {});
+    });
+
+    document.getElementById("exportBtn").addEventListener("click", function() {
+      if (entries.length === 0) {
+        alert("هیچ خاطره‌ای برای خروجی وجود ندارد");
+        return;
+      }
+
+      let text = "";
+      entries.forEach(function(entry) {
+        text += "تاریخ: " + entry.date + "\n";
+        text += "حال و هوا: " + entry.mood + "\n";
+        text += "متن: " + entry.text + "\n";
+        text += "--------------------\n";
+      });
+
+      let blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+      let url = URL.createObjectURL(blob);
+
+      let link = document.createElement("a");
+      link.href = url;
+      link.download = "diary.txt";
+      link.click();
+
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById("importBtn").addEventListener("click", function() {
+      document.getElementById("importInput").click();
+    });
+
+    document.getElementById("importInput").addEventListener("change", function(event) {
+      let file = event.target.files[0];
+      if (!file) return;
+
+      let reader = new FileReader();
+
+      reader.onload = function(e) {
+        let content = e.target.result;
+        let blocks = content.split("--------------------");
+
+        blocks.forEach(function(block) {
+          block = block.trim();
+          if (block === "") return;
+
+          let dateMatch = block.match(/تاریخ: (.+)/);
+          let moodMatch = block.match(/حال و هوا: (.+)/);
+          let textMatch = block.match(/متن: ([\s\S]+)/);
+
+          if (dateMatch && moodMatch && textMatch) {
+            entries.push({
+              date: dateMatch[1].trim(),
+              mood: moodMatch[1].trim(),
+              text: textMatch[1].trim(),
+              edited: null
+            });
+          }
+        });
+
+        safeSave();
+        showEntries();
+        alert("خاطره‌ها با موفقیت وارد شدند");
+      };
+
+      reader.readAsText(file);
+    });
+
+    document.getElementById("saveBtn").addEventListener("click", function() {
+      let input = document.getElementById("diaryInput");
+      let text = input.value.trim();
+      let mood = document.getElementById("moodSelect").value;
+      if (text === "") { alert("لطفاً چیزی بنویسید"); return; }
+
+      let now = new Date();
+      let date = now.getFullYear() + "/" + (now.getMonth() + 1) + "/" +
+                 now.getDate() + " - " + now.getHours() + ":" + now.getMinutes();
+
+      entries.push({ text: text, date: date, mood: mood, edited: null });
+      safeSave();
+      input.value = "";
+      localStorage.removeItem("draft");
+      showEntries();
+    });
+
+    let draft = localStorage.getItem("draft");
+    if (draft) {
+      document.getElementById("diaryInput").value = draft;
+    }
+
+    document.getElementById("diaryInput").addEventListener("input", function() {
+      localStorage.setItem("draft", this.value);
+    });
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", function() {
+        navigator.serviceWorker.register("service-worker.js")
+          .then(function() {
+            console.log("Service Worker ثبت شد");
+          })
+          .catch(function(error) {
+            console.log("خطا در ثبت Service Worker: " + error);
+          });
+      });
+    }
+
+    showEntries();
+  </script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "دفترچه خاطرات من",
+  "short_name": "خاطرات",
+  "description": "دفترچه خاطرات روزانه با آمار و تم شب/روز",
+  "start_url": "/diary-app/index.html",
+  "scope": "/diary-app/",
+  "display": "standalone",
+  "background_color": "#f5f5f5",
+  "theme_color": "#4a90d9",
+  "orientation": "portrait"
+}
